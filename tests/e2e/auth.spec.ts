@@ -12,6 +12,21 @@ async function enterCode(page: Page, email: string, code: string) {
   await page.getByRole("button", { name: "Verify code" }).click();
 }
 
+const providerURL = "http://127.0.0.1:3101";
+
+async function requestReset(page: Page, email: string) {
+  await page.goto("/forgot-password");
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByRole("status")).toHaveText(
+    "If this address is eligible, you’ll receive an email with a reset link.",
+  );
+}
+
+function expectInvalidEmailLink(page: Page) {
+  return expect(page.getByRole("main").getByRole("alert")).toHaveText(/invalid, expired, or already used/);
+}
+
 function sessionCookie(expiresAt: number, refreshToken: string, accessToken = "forged-access-token") {
   const stored = {
     access_token: accessToken,
@@ -100,21 +115,35 @@ test("only a valid invitation code can establish a session and set a password", 
   await expect(page).toHaveURL(/\/app$/);
 });
 
-test("recovery does not disclose account existence and verifies the emailed code", async ({ page }) => {
-  const requestReset = async (email: string) => {
-    await page.goto("/forgot-password");
-    await page.getByLabel("Email").fill(email);
-    await page.getByRole("button", { name: "Send reset code" }).click();
-    await expect(page.getByRole("status")).toHaveText(
-      "If this address is eligible, you’ll receive an email with a reset code.",
-    );
-  };
-  await requestReset("uninvited@example.test");
-  await requestReset("recover@example.test");
-  const confirmationPath = "/auth/confirm?mode=recovery";
-  await expect(page.getByRole("link", { name: "Enter a reset code" })).toHaveAttribute("href", confirmationPath);
-  await page.goto(confirmationPath);
-  await enterCode(page, "recover@example.test", "654321");
+test("default recovery exchanges a PKCE code only in the requesting browser", async ({ page, browser }) => {
+  await requestReset(page, "uninvited@example.test");
+  await requestReset(page, "recover@example.test");
+  const link = `${providerURL}/auth/v1/verify?token=recovery-fixture-link&type=recovery`;
+  const response = await page.request.get(link, { maxRedirects: 0 });
+  expect(response.status()).toBe(303);
+  const callback = new URL(response.headers().location);
+  expect(callback.pathname).toBe("/auth/callback");
+  expect(callback.searchParams.has("code")).toBe(true);
+  callback.searchParams.set("next", "https://outside.example");
+
+  const otherBrowser = await browser.newContext();
+  try {
+    const otherPage = await otherBrowser.newPage();
+    await otherPage.goto(callback.href);
+    await expectInvalidEmailLink(otherPage);
+    await expect(otherPage).toHaveURL(/\/auth\/callback$/);
+    await otherPage.goto(new URL("/app", callback).href);
+    await expect(otherPage).toHaveURL(/\/login$/);
+  } finally {
+    await otherBrowser.close();
+  }
+
+  const wrongFlow = new URL(callback);
+  wrongFlow.searchParams.set("sb_flow_id", "wrong-flow-id");
+  await page.goto(wrongFlow.href);
+  await expectInvalidEmailLink(page);
+
+  await page.goto(callback.href);
   await expect(page).toHaveURL(/\/update-password$/);
   await page.getByLabel("New password", { exact: true }).fill("short");
   await page.getByLabel("Confirm new password").fill("short");
@@ -124,10 +153,129 @@ test("recovery does not disclose account existence and verifies the emailed code
   await page.getByLabel("Confirm new password").fill("replacement-password");
   await page.getByRole("button", { name: "Save password" }).click();
   await expect(page.getByRole("status")).toHaveText("Your password was saved.");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.goto(callback.href);
+  await expectInvalidEmailLink(page);
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/login$/);
+  await enterCredentials(page, "recover@example.test", "fixture-password");
+  await expect(page.getByRole("status")).toHaveText(/Sign-in failed/);
+  await enterCredentials(page, "recover@example.test", "replacement-password");
+  await expect(page).toHaveURL(/\/app$/);
 });
 
-test("the Google callback stays disabled and ignores an external destination", async ({ page }) => {
-  await page.goto("/auth/callback?code=fixture&next=%2F%2Foutside.example");
-  await expect(page).toHaveURL(/\/login\?status=oauth-disabled$/);
-  await expect(page.getByRole("status")).toHaveText(/Google sign-in is unavailable/);
+test("a default invite clears the fragment, verifies the recipient, and sets a server session", async ({ page, context }) => {
+  const link = `${providerURL}/auth/v1/verify?token=invite-fixture-link&type=invite`;
+  await page.goto(link);
+  await expect(page.getByRole("button", { name: "Continue to password setup" })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("");
+  expect((await context.cookies()).some(({ name }) => name === "sb-127-auth-token")).toBe(false);
+  await page.getByLabel("Email", { exact: true }).fill("link-invite@example.test");
+  await page.getByRole("button", { name: "Continue to password setup" }).click();
+  await expect(page).toHaveURL(/\/update-password$/);
+  expect((await context.cookies()).find(({ name }) => name === "sb-127-auth-token"))
+    .toMatchObject({ httpOnly: true, secure: true, sameSite: "Lax" });
+  await page.getByLabel("New password", { exact: true }).fill("link-fixture-password");
+  await page.getByLabel("Confirm new password").fill("link-fixture-password");
+  await page.getByRole("button", { name: "Save password" }).click();
+  await expect(page.getByRole("status")).toHaveText("Your password was saved.");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.goto(link);
+  await expectInvalidEmailLink(page);
+  expect(new URL(page.url()).hash).toBe("");
+});
+
+test("an invite cannot sign the browser into a different recipient's account", async ({ page }) => {
+  await page.goto(`${providerURL}/auth/v1/verify?token=other-fixture-link&type=invite`);
+  await page.getByLabel("Email", { exact: true }).fill("uninvited@example.test");
+  await page.getByRole("button", { name: "Continue to password setup" }).click();
+  await expectInvalidEmailLink(page);
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test("forged tokens and signup fragments cannot establish an app session", async ({ page, baseURL }) => {
+  for (const type of ["invite", "signup"]) {
+    await page.goto(`/auth/callback#access_token=bad.jwt.token&refresh_token=forged&type=${type}`);
+    if (type === "invite") {
+      await page.getByLabel("Email", { exact: true }).fill("member@example.test");
+      await page.getByRole("button", { name: "Continue to password setup" }).click();
+    }
+    await expectInvalidEmailLink(page);
+    await expect(page).toHaveURL(`${baseURL}/auth/callback`);
+    await page.goto("/app");
+    await expect(page).toHaveURL(/\/login$/);
+  }
+});
+
+test("an invite rejects tokens taken from different sessions of the same account", async ({ page }) => {
+  async function tokensFor(link: string) {
+    const response = await page.request.get(`${providerURL}/auth/v1/verify?token=${link}&type=invite`, { maxRedirects: 0 });
+    return new URLSearchParams(new URL(response.headers().location).hash.slice(1));
+  }
+
+  const first = await tokensFor("pair-one");
+  const second = await tokensFor("pair-two");
+  first.set("refresh_token", second.get("refresh_token")!);
+  await page.goto(`/auth/callback#${first}`);
+  await page.getByLabel("Email", { exact: true }).fill("link-other@example.test");
+  await page.getByRole("button", { name: "Continue to password setup" }).click();
+  await expectInvalidEmailLink(page);
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test("a generic OTP or OAuth code exchange leaves no recovery session", async ({ page }) => {
+  for (const token of ["wrong-flow-fixture-link", "generic-otp-fixture-link"]) {
+    await requestReset(page, "recover@example.test");
+    await page.goto(`${providerURL}/auth/v1/verify?token=${token}&type=recovery`);
+    await expectInvalidEmailLink(page);
+    await page.goto("/app");
+    await expect(page).toHaveURL(/\/login$/);
+  }
+});
+
+test("a recovery code can land on the Site URL without the SDK recovery event", async ({ page, context }) => {
+  await requestReset(page, "recover@example.test");
+  const verifier = (await context.cookies()).find(({ name }) => name === "sb-127-auth-token-code-verifier")!;
+  // Preserve the valid verifier but remove the SDK suffix that selects PASSWORD_RECOVERY.
+  const stored: string = JSON.parse(Buffer.from(verifier.value.slice("base64-".length), "base64url").toString());
+  const codeVerifier = stored.split("/")[0];
+  expect(stored === `${codeVerifier}/recovery`).toBe(true);
+  await context.addCookies([{
+    ...verifier,
+    value: `base64-${Buffer.from(JSON.stringify(codeVerifier)).toString("base64url")}`,
+  }]);
+
+  const response = await page.goto(`${providerURL}/auth/v1/verify?token=recovery-site-fixture-link&type=recovery`);
+  expect(response?.headers()["referrer-policy"]).toBe("no-referrer");
+  await expect(page).toHaveURL(/\/update-password$/);
+});
+
+test("relabeling an unrelated OTP or an invite cannot change its verified flow", async ({ page }) => {
+  const links = [
+    { token: "uninvited-otp", original: "magiclink", relabeled: "invite", email: "member@example.test" },
+    { token: "invite-relabel", original: "invite", relabeled: "recovery", email: "link-other@example.test" },
+  ];
+  for (const { token, original, relabeled, email } of links) {
+    const response = await page.request.get(
+      `${providerURL}/auth/v1/verify?token=${token}&type=${original}`, { maxRedirects: 0 },
+    );
+    const fragment = new URLSearchParams(new URL(response.headers().location).hash.slice(1));
+    fragment.set("type", relabeled);
+    await page.goto(`/auth/callback#${fragment}`);
+    await page.getByLabel("Email", { exact: true }).fill(email);
+    await page.getByRole("button", { name: "Continue to password setup" }).click();
+    await expectInvalidEmailLink(page);
+    await page.goto("/update-password");
+    await expect(page).toHaveURL(/\/forgot-password$/);
+  }
+});
+
+test("an unsupported raw verification token is cleared without completing auth", async ({ page }) => {
+  await page.goto("/auth/callback?token_hash=fixture-raw-token&type=invite");
+  await expectInvalidEmailLink(page);
+  await expect(page).toHaveURL(/\/auth\/callback$/);
+  await page.goto("/update-password");
+  await expect(page).toHaveURL(/\/forgot-password$/);
 });

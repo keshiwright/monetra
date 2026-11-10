@@ -24,11 +24,13 @@ export async function proxy(request: NextRequest) {
     await supabase.auth.getClaims();
   }
 
-  response.headers.set("Cache-Control", "private, no-store");
+  if (pathname !== "/" || request.nextUrl.search) {
+    response.headers.set("Cache-Control", "private, no-store");
+  }
   response.headers.set("Referrer-Policy", "no-referrer");
   return response;
 }
 
 export const config = {
-  matcher: ["/app/:path*", "/login", "/forgot-password", "/update-password", "/auth/:path*"],
+  matcher: ["/", "/app/:path*", "/login", "/forgot-password", "/update-password", "/auth/:path*"],
 };

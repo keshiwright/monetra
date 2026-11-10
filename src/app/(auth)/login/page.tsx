@@ -8,8 +8,6 @@ const messages = new Map([
   ["invalid", "Sign-in failed. Check your email and password and make sure your email is verified."],
   ["unavailable", "Sign-in is temporarily unavailable."],
   ["signed-out", "You have signed out."],
-  ["oauth-disabled", "Google sign-in is unavailable during the private beta."],
-  ["callback-failed", "The sign-in link is invalid or has expired."],
 ]);
 
 export default async function LoginPage({ searchParams }: { searchParams: AuthSearchParams }) {
@@ -29,7 +27,7 @@ export default async function LoginPage({ searchParams }: { searchParams: AuthSe
       </form>
       <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
         <Link href="/forgot-password" className={authLink}>Forgot password?</Link>
-        <Link href="/auth/confirm?mode=invite" className={authLink}>Accept an invitation</Link>
+        <Link href="/auth/confirm?mode=invite" className={authLink}>Enter an invitation code</Link>
       </div>
     </AuthShell>
   );

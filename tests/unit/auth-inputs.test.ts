@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { parsePublicSupabaseConfig } from "../../src/lib/supabase/public-config";
+import { readEmailLink } from "../../src/lib/supabase/email-link";
+import { parseHttpOrigin, parsePublicSupabaseConfig } from "../../src/lib/supabase/public-config";
 import { emailCodeInput, safePostAuthPath, updatePasswordInput } from "../../src/server/auth/inputs";
 
 describe("post-authentication redirects", () => {
@@ -31,6 +32,49 @@ describe("auth form inputs", () => {
   });
 });
 
+describe("default email redirects", () => {
+  it("accepts a PKCE query code and discards untrusted destinations", () => {
+    expect(readEmailLink("?code=fixture-code&next=//outside.example", "")).toEqual({
+      kind: "code", code: "fixture-code",
+    });
+  });
+
+  it("preserves the documented PKCE flow identifier", () => {
+    expect(readEmailLink("?code=fixture-code&sb_flow_id=flow-1234", "")).toEqual({
+      kind: "code", code: "fixture-code", flowId: "flow-1234",
+    });
+  });
+
+  it.each(["invite", "recovery"])("accepts the %s token pair only in the fragment", (type) => {
+    expect(readEmailLink("", `#type=${type}&access_token=one.two.three&refresh_token=fixture`)).toEqual({
+      kind: "tokens", type, accessToken: "one.two.three", refreshToken: "fixture",
+    });
+  });
+
+  it.each([
+    ["?code=one&code=two", ""],
+    ["?code=%2F%2Foutside.example", ""],
+    ["?code=fixture&sb_flow_id=", ""],
+    ["?code=fixture&sb_flow_id=flow-1234&sb_flow_id=flow-5678", ""],
+    ["?token_hash=fixture&type=invite", ""],
+    ["?code=fixture", "#provider_token=fixture"],
+    ["", "#code=fixture"],
+    ["?access_token=one.two.three&refresh_token=fixture&type=invite", ""],
+    ["?code=fixture", "#access_token=one.two.three&refresh_token=fixture&type=invite"],
+    ["", "#access_token=one.two.three&refresh_token=fixture&type=signup"],
+    ["", "#access_token=one.two.three&type=invite"],
+    ["", "#access_token=one.two.three&refresh_token=fixture&type=invite&type=recovery"],
+    ["?error=access_denied&code=fixture", ""],
+    ["", "#error=access_denied&error_code=otp_expired"],
+  ])("rejects ambiguous, unsupported, or failed redirects", (query, hash) => {
+    expect(readEmailLink(query, hash)).toEqual({ kind: "invalid" });
+  });
+
+  it("ignores ordinary page URLs and anchors", () => {
+    expect(readEmailLink("?next=/app", "#overview")).toEqual({ kind: "none" });
+  });
+});
+
 describe("public Supabase configuration", () => {
   it("accepts a publishable key and an HTTPS endpoint", () => {
     expect(parsePublicSupabaseConfig("https://fixture.example", "sb_publishable_fixture"))
@@ -41,5 +85,13 @@ describe("public Supabase configuration", () => {
     expect(parsePublicSupabaseConfig("https://fixture.example", "sb_secret_fixture")).toBeNull();
     expect(parsePublicSupabaseConfig("https://fixture.example", "legacy.jwt.fixture")).toBeNull();
     expect(parsePublicSupabaseConfig("http://fixture.example", "sb_publishable_fixture")).toBeNull();
+  });
+
+  it("accepts only a bare HTTPS or loopback HTTP origin for link configuration", () => {
+    expect(parseHttpOrigin("https://monetra-rose.vercel.app")).toBe("https://monetra-rose.vercel.app");
+    expect(parseHttpOrigin("http://localhost:3000")).toBe("http://localhost:3000");
+    expect(parseHttpOrigin("https://fixture.example/path")).toBeNull();
+    expect(parseHttpOrigin("https://user@fixture.example")).toBeNull();
+    expect(parseHttpOrigin("http://fixture.example")).toBeNull();
   });
 });

@@ -18,6 +18,7 @@ export default defineConfig({
       env: {
         NEXT_PUBLIC_SUPABASE_URL: authURL,
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_playwright_fixture",
+        AUTH_APP_ORIGIN: baseURL,
       },
     },
   ],

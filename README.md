@@ -18,29 +18,21 @@ Open [localhost:3000](http://localhost:3000). The landing page works without con
 Apply these settings manually to the intended beta project before inviting anyone.
 
 1. In Authentication settings, turn off **Allow new users to sign up** and **Allow anonymous sign-ins**. Enable Email and **Confirm email**. Keep Google and other unused sign-in providers disabled. Review existing Auth users for beta eligibility, since disabling sign-ups does not revoke previously created accounts.
-2. In URL Configuration, set **Site URL** to the trusted app origin for that project, such as `http://localhost:3000` for a dedicated development project. Keep any redirect allowlist entries exact. The email flows below link to the configured Site URL. Google remains disabled in the app, including its PKCE callback exchange.
-3. Configure Auth email delivery for external beta recipients. Supabase’s default sender is limited to project team addresses. Use custom SMTP for the beta and test delivery, expiration, and Auth rate limits in the intended project.
-4. In Authentication email templates, set **Invite user** and **Reset password** to include the code and a link to the relevant form. Use the examples below in place of the default verification links. The code goes in the message body and is entered alongside the recipient’s email address.
+2. Set **Site URL** to `https://monetra-rose.vercel.app` in the production project. Add the exact recovery URL `https://monetra-rose.vercel.app/auth/callback` to **Redirect URLs**. Set the optional server environment variable `AUTH_APP_ORIGIN=https://monetra-rose.vercel.app` to explicitly select that callback. If the variable is unset in a production build, Supabase uses the configured Site URL and the landing page can complete the link.
+3. Add `http://localhost:3000/auth/callback` to **Redirect URLs** in the project used for development. For dashboard invites that need to land on localhost, use a development project with Site URL `http://localhost:3000`. A dashboard invitation without an explicit redirect uses the project’s Site URL.
+4. Keep the default **Invite user** and **Reset password** templates. Supabase’s built-in sender can deliver only to project team addresses and has a low shared sending limit. Testing with those addresses needs no custom SMTP. Sending to external beta users requires configuring SMTP or another supported Auth email delivery method.
 
-**Invite user**
+### How email links work
 
-```html
-<p>Your Universal Budgeting invitation code is {{ .Token }}.</p>
-<p><a href="{{ .SiteURL }}/auth/confirm?mode=invite">Accept your invitation</a></p>
-```
-
-**Reset password**
-
-```html
-<p>Your Universal Budgeting password reset code is {{ .Token }}.</p>
-<p><a href="{{ .SiteURL }}/auth/confirm?mode=recovery">Verify your reset code</a></p>
-```
+- A dashboard invite first goes to Supabase for verification. Supabase redirects to the Site URL with an access token and refresh token in the browser fragment. The page removes the fragment and asks for the recipient’s email. The server verifies the recipient and token pair before setting HTTP-only cookies and opening the password form.
+- Recovery started in the app uses PKCE. Open the default email link in the browser and on the origin that requested it, so the server can exchange the code with that browser’s verifier cookie. The callback and the Site URL landing page both support the exchange. Previously configured manual email-code forms are still available.
+- The original Supabase verification links are single-use. A forwarded email link is a bearer credential, and mail scanners can consume it before the recipient opens it. If an invite is invalid, expired, or used, ask the administrator for a fresh link. For recovery, request a fresh link.
 
 ### Invite and verify a beta user
 
 1. In **Authentication → Users**, use the dashboard’s **Invite user** action for an approved email address. Keep public sign-ups disabled. The app has no admin invitation endpoint.
-2. In a separate browser session, open the invite page, enter the invited address and code, set a password, sign out, and sign back in with the new password. The code verifies possession of that mailbox and creates the session needed to set a password. Codes expire and can only be used once.
-3. Request recovery for that test account. Verify that a new code works, that a reused or wrong code fails, and that the previous password fails after the change. Test access to `/app` and `/update-password` while signed out.
+2. In a separate browser session, open the invitation email link, enter the invited address, set a password, sign out, and sign back in. Reopen the original link and confirm it shows an error.
+3. On each origin being verified, request recovery and open the email in the browser that requested it. Set a new password and confirm the previous one fails. Verify that a recovery callback opened without its verifier fails and that `/app` and `/update-password` require a valid session.
 4. Using a controlled, uninvited test address, verify directly against the project’s public Supabase Auth API that `signUp` cannot create an account. Confirm that Google is disabled and review Authentication → Users for unexpected accounts. Complete this check before inviting real users.
 
 Invitations are administrator-issued Supabase accounts. Existing users use password recovery, and administrators handle expired or undelivered invitations in Supabase. If the project cannot issue and redeem an admin invitation with sign-ups disabled, pause onboarding until the configuration is corrected. Supabase controls the password policy and secure password change requirements. The app’s password-update route requires a verified session. Recovery requests show the same response for all valid addresses, so that message does not confirm delivery.

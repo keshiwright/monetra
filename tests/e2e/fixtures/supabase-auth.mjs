@@ -1,14 +1,26 @@
-import { createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
 const users = new Map([
   ["member@example.test", { password: "fixture-password", confirmed: true }],
   ["invite@example.test", { code: "123456", confirmed: false }],
+  ["link-invite@example.test", { confirmed: false, invited: true }],
+  ["link-other@example.test", { confirmed: false, invited: true }],
   ["pending@example.test", { confirmed: false }],
   ["recover@example.test", { password: "fixture-password", confirmed: true }],
 ]);
 const accessTokens = new Map([["unconfirmed-fixture-token", "pending@example.test"]]);
-const refreshTokens = new Map([["fixture-refresh", "member@example.test"]]);
+const refreshTokens = new Map([["fixture-refresh", { email: "member@example.test" }]]);
+const inviteLinks = new Map([
+  ["invite-fixture-link", "link-invite@example.test"],
+  ["other-fixture-link", "link-other@example.test"],
+  ["pair-one", "link-other@example.test"],
+  ["pair-two", "link-other@example.test"],
+  ["invite-relabel", "link-other@example.test"],
+]);
+const recoveryCodes = new Map();
+let recoveryLink;
+const siteURL = "http://127.0.0.1:3100";
 
 function publicUser(email) {
   return {
@@ -18,18 +30,21 @@ function publicUser(email) {
     aud: "authenticated",
     is_anonymous: false,
     email_confirmed_at: users.get(email).confirmed ? "2026-01-01T00:00:00Z" : null,
+    ...(users.get(email).invited ? { invited_at: "2025-12-31T00:00:00Z" } : {}),
   };
 }
 
-function session(email) {
+function session(email, method = "password", sessionId = randomUUID()) {
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
-  const jwt = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ sub: email, exp: expiresAt, jti: randomUUID() })}`;
+  const jwt = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({
+    sub: email, email, exp: expiresAt, session_id: sessionId, amr: [{ method }], jti: randomUUID(),
+  })}`;
   const signature = createHmac("sha256", "playwright-fixture-only").update(jwt).digest("base64url");
   const accessToken = `${jwt}.${signature}`;
   const refreshToken = randomUUID();
   accessTokens.set(accessToken, email);
-  refreshTokens.set(refreshToken, email);
+  refreshTokens.set(refreshToken, { email, method, sessionId });
   return {
     access_token: accessToken,
     refresh_token: refreshToken,
@@ -51,6 +66,35 @@ createServer(async (request, response) => {
   };
   const reject = (code, status = 400) => send(status, { code, message: "Provider fixture error" });
   if (url.pathname === "/health") return send(200, {});
+  if (request.method === "GET" && url.pathname === "/auth/v1/verify") {
+    let location = `${siteURL}/#error=access_denied&error_code=otp_expired`;
+    const linkToken = url.searchParams.get("token");
+    if (url.searchParams.get("type") === "invite" && inviteLinks.has(linkToken)) {
+      const email = inviteLinks.get(linkToken);
+      inviteLinks.delete(linkToken);
+      users.get(email).confirmed = true;
+      const { access_token, refresh_token } = session(email, "otp");
+      location = `${siteURL}/#${new URLSearchParams({ access_token, refresh_token, type: "invite" })}`;
+    } else if (url.searchParams.get("type") === "magiclink" && linkToken === "uninvited-otp") {
+      const { access_token, refresh_token } = session("member@example.test", "otp");
+      location = `${siteURL}/#${new URLSearchParams({ access_token, refresh_token, type: "magiclink" })}`;
+    } else if (url.searchParams.get("type") === "recovery" &&
+      ["recovery-fixture-link", "recovery-site-fixture-link", "wrong-flow-fixture-link", "generic-otp-fixture-link"]
+        .includes(linkToken) && recoveryLink) {
+      const code = randomUUID();
+      recoveryCodes.set(code, {
+        ...recoveryLink,
+        method: linkToken === "wrong-flow-fixture-link" ? "oauth" :
+          linkToken === "generic-otp-fixture-link" ? "otp" : "recovery",
+      });
+      const callback = new URL(linkToken === "recovery-site-fixture-link" ? siteURL : recoveryLink.redirect);
+      callback.searchParams.set("code", code);
+      location = callback.href;
+      recoveryLink = undefined;
+    }
+    response.writeHead(303, { Location: location }).end();
+    return;
+  }
   if (request.headers.apikey !== "sb_publishable_playwright_fixture") {
     return reject("bad_jwt", 401);
   }
@@ -67,7 +111,14 @@ createServer(async (request, response) => {
         const account = refreshTokens.get(body.refresh_token);
         if (!account) return reject("refresh_token_not_found");
         refreshTokens.delete(body.refresh_token);
-        return send(200, session(account));
+        return send(200, session(account.email, account.method, account.sessionId));
+      }
+      if (url.searchParams.get("grant_type") === "pkce") {
+        const recovery = recoveryCodes.get(body.auth_code);
+        const challenge = createHash("sha256").update(body.code_verifier).digest("base64url");
+        if (!recovery || recovery.challenge !== challenge) return reject("flow_state_not_found");
+        recoveryCodes.delete(body.auth_code);
+        return send(200, session("recover@example.test", recovery.method));
       }
       if (url.searchParams.get("grant_type") !== "password") return reject("unexpected_grant");
       const account = users.get(body.email);
@@ -78,6 +129,10 @@ createServer(async (request, response) => {
     case "POST /auth/v1/recover":
       if (body.email !== "recover@example.test") return reject("user_not_found");
       users.get(body.email).code = "654321";
+      recoveryLink = {
+        challenge: body.code_challenge,
+        redirect: url.searchParams.get("redirect_to") ?? siteURL,
+      };
       return send(200, {});
     case "POST /auth/v1/verify": {
       const account = users.get(body.email);

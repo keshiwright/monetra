@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { emailCodeInput, emailInput, loginInput, safePostAuthPath, updatePasswordInput } from "./inputs";
+import { recoveryRedirectTo } from "./config";
 import { createServerAuthClient, getVerifiedUser, isVerifiedEmailUser } from "./session";
 
 export async function signIn(form: FormData) {
@@ -24,7 +25,7 @@ export async function requestPasswordReset(form: FormData) {
   const client = await createServerAuthClient({ writeCookies: true });
   if (!client) redirect("/forgot-password?status=unavailable");
 
-  await client.auth.resetPasswordForEmail(parsed.data.email);
+  await client.auth.resetPasswordForEmail(parsed.data.email, { redirectTo: recoveryRedirectTo() });
   // The same result is shown for every address, including provider failures.
   redirect("/forgot-password?status=requested");
 }

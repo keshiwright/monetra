@@ -5,7 +5,7 @@ import { AuthButton, AuthField, AuthNotice, AuthShell, type AuthSearchParams } f
 const messages = new Map([
   ["mismatch", "Enter the same new password in both fields."],
   ["policy", "Choose a different password that meets the project’s password rules."],
-  ["failed", "The password could not be saved. If your session expired, request a new reset code."],
+  ["failed", "The password could not be saved. If your session expired, request a new reset link."],
 ]);
 
 export default async function UpdatePasswordPage({ searchParams }: { searchParams: AuthSearchParams }) {

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createServerClient, type CookieMethodsServer } from "@supabase/ssr";
-import { parsePublicSupabaseConfig } from "@/lib/supabase/public-config";
+import { parseHttpOrigin, parsePublicSupabaseConfig } from "@/lib/supabase/public-config";
 
 export function readServerAuthConfig() {
   // Resolve these at request time so a build does not pin the server to one project.
@@ -10,6 +10,13 @@ export function readServerAuthConfig() {
     env.NEXT_PUBLIC_SUPABASE_URL,
     env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
   );
+}
+
+export function recoveryRedirectTo() {
+  const origin = parseHttpOrigin(
+    process.env.AUTH_APP_ORIGIN ?? (process.env.NODE_ENV === "development" ? "http://localhost:3000" : undefined),
+  );
+  return origin ? `${origin}/auth/callback` : undefined;
 }
 
 export function createRequestAuthClient(
