@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export default function HomePage() {
   return (
     <main className="mx-auto grid min-h-dvh max-w-5xl items-center px-5 py-12 sm:px-10">
@@ -11,6 +13,9 @@ export default function HomePage() {
         <p className="mt-5 max-w-xl text-base leading-relaxed text-muted-foreground sm:text-xl">
           A budgeting app for personal finances, independent projects, and shared spaces.
         </p>
+        <Link href="/login" className="mt-6 inline-block rounded-md bg-primary px-4 py-2.5 font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-2">
+          Sign in
+        </Link>
       </section>
     </main>
   );
