@@ -49,11 +49,20 @@ Bank sync, OCR, split-bill debt settlement, pooled shared-fund wallet, offline t
 - IDR only in v1; timezone user-configurable (default Asia/Jakarta).
 - Budget overspend allowed with warning; recurring budgets reset, no rollover.
 - Recurring transactions created pending; not auto-posted until confirmed.
-- Shared expense amount may be a subset of a personal expense; one personal expense may be allocated to multiple *distinct* space contexts only with explicit accounting semantics and reporting scope; never sum such contexts as unique expenses.
+- Shared expense amount may be a subset of a personal expense; one personal expense may be shared to one space only (locked 2026-12-19).
 - Space-owned wallets deferred; personal wallet can fund shared allocations.
 - Forecast uses deterministic rolling averages and scheduled obligations; clearly labeled estimate with insufficient-data fallback.
 - CSV duplicate detection combines import fingerprint, user review and idempotency key; no silent destructive merge.
 - Account deletion and shared-record retention require privacy/legal review before public release.
+
+## Locked decisions (2026-12-19)
+These override the matching proposed defaults above.
+- V1 is IDR only; `currency` columns stay, constrained to IDR. Default timezone is Asia/Jakarta.
+- One expense can be shared to one space only.
+- Sharing snapshots are retained when visibility is revoked, but are not shown.
+- Transfers are only between the user's own wallets; archived wallets accept no new transfers.
+- Reversed transactions stay visible in reports, marked, and their value is not counted.
+- M1 is reduced to `users`, `spaces` and `space_members`; invitations are deferred.
 
 ## Release gates
 M0 foundation: reproducible build/lint/typecheck/tests and local env docs.

@@ -8,7 +8,9 @@ const users = new Map([
   ["link-other@example.test", { confirmed: false, invited: true }],
   ["pending@example.test", { confirmed: false }],
   ["recover@example.test", { password: "fixture-password", confirmed: true }],
+  ["no-space@example.test", { password: "fixture-password", confirmed: true }],
 ]);
+const provisioned = new Map();
 const accessTokens = new Map([["unconfirmed-fixture-token", "pending@example.test"]]);
 const refreshTokens = new Map([["fixture-refresh", { email: "member@example.test" }]]);
 const inviteLinks = new Map([
@@ -66,6 +68,9 @@ createServer(async (request, response) => {
   };
   const reject = (code, status = 400) => send(status, { code, message: "Provider fixture error" });
   if (url.pathname === "/health") return send(200, {});
+  if (url.pathname === "/test/provisioned") {
+    return send(200, { calls: provisioned.get(url.searchParams.get("email")) ?? 0 });
+  }
   if (request.method === "GET" && url.pathname === "/auth/v1/verify") {
     let location = `${siteURL}/#error=access_denied&error_code=otp_expired`;
     const linkToken = url.searchParams.get("token");
@@ -156,6 +161,11 @@ createServer(async (request, response) => {
       accessTokens.delete(token);
       response.writeHead(204).end();
       return;
+    case "POST /rest/v1/rpc/ensure_personal_space":
+      if (!email) return reject("42501", 401);
+      provisioned.set(email, (provisioned.get(email) ?? 0) + 1);
+      if (email === "no-space@example.test") return reject("XX000", 500);
+      return send(200, "00000000-0000-0000-0000-000000000001");
     default:
       return reject("unexpected_request", 404);
   }

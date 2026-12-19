@@ -92,6 +92,23 @@ test("failed login is generic and successful login ignores an external redirect"
   await expect(page).toHaveURL(/\/login$/);
 });
 
+test("signing in provisions the personal space through the user's session", async ({ page, request }) => {
+  await page.goto("/login");
+  await enterCredentials(page, "member@example.test", "fixture-password");
+  await expect(page.getByRole("heading", { name: "Private beta" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
+  const result = await request.get(`${providerURL}/test/provisioned?email=member@example.test`);
+  expect((await result.json()).calls).toBeGreaterThan(0);
+});
+
+test("a provisioning failure is reported without provider details", async ({ page }) => {
+  await page.goto("/login");
+  await enterCredentials(page, "no-space@example.test", "fixture-password");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText(/personal space could not be set up/);
+  await expect(page.getByText("Provider fixture error")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+});
+
 test("only a valid invitation code can establish a session and set a password", async ({ page }) => {
   await page.goto("/auth/confirm?mode=invite");
   await enterCode(page, "invite@example.test", "999999");

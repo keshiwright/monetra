@@ -1,11 +1,18 @@
 # Universal Budgeting — Logical Database Schema
-Version: 1.0 | Design contract, NOT executable SQL or approved Prisma migration
+Version: 1.0 | Design contract, NOT executable SQL. Executable schema lives in `supabase/migrations` (M1: `users`, `spaces`, `space_members`). Prisma is not used; see `ARCHITECTURE.md`.
 
 ## Conventions
 UUID primary keys; `created_at`/`updated_at` UTC timestamptz; `amount_minor BIGINT` for IDR; `currency CHAR(3)`; explicit unique constraints and foreign keys. Use DB check constraints/triggers or transactional domain services for cross-row invariants. All tenant-scoped tables have ownership or `space_id` paths that can be authorized. Indexes are proposed, benchmark later.
 
+## Locked decisions (2026-12-19)
+- One expense can be shared to one space only.
+- Sharing snapshots are retained when visibility is revoked, but are not shown.
+- Transfers are only between wallets of the same user; archived wallets accept no new transfers.
+- Reversed transactions stay visible in reports, marked, and their value is not counted.
+- V1 is IDR only; `currency` columns stay, constrained to IDR.
+
 ## Identity and collaboration
-- `users(id PK, auth_user_id UNIQUE NOT NULL, display_name, timezone, created_at)`; auth identity belongs to Supabase Auth.
+- `users(id PK, auth_user_id UNIQUE NOT NULL, display_name, timezone DEFAULT 'Asia/Jakarta', created_at, updated_at)`; auth identity belongs to Supabase Auth.
 - `spaces(id PK, kind [PERSONAL|SHARED|INDEPENDENT], owner_user_id FK users, name, created_at)`; independent space may be private or collaborative through membership.
 - `space_members(space_id FK, user_id FK, role [OWNER|ADMIN|EDITOR|VIEWER], joined_at, PRIMARY KEY(space_id,user_id))`; enforce exactly one active owner per space via transactional ownership transfer and appropriate constraint/trigger.
 - `space_invitations(id PK, space_id FK, email_normalized, role, token_hash UNIQUE, expires_at, accepted_at, revoked_at, invited_by FK)`; token never stored in plaintext; acceptance validates recipient email and membership.
@@ -24,7 +31,7 @@ UUID primary keys; `created_at`/`updated_at` UTC timestamptz; `amount_minor BIGI
 
 ## Sharing / configurable visibility
 - `shared_records(id PK, target_space_id FK, source_transaction_id FK NULL, source_owner_user_id FK, shared_amount_minor, effective_at, payer_display_snapshot NULL, shared_category_snapshot NULL, description_snapshot NULL, notes_snapshot NULL, receipt_ref_id NULL, wallet_label_snapshot NULL, status [ACTIVE|ADJUSTED], created_at)`; shared record is space-owned accounting projection, not a grant to query private source transaction.
-- `share_visibility(shared_record_id FK, field [PAYER|CATEGORY|DESCRIPTION|NOTES|RECEIPT|WALLET_LABEL], visible BOOLEAN, PRIMARY KEY(shared_record_id,field))`; amount/date always visible and not configurable. Use explicit allowlist response mapping and recheck permissions for each access. Snapshots must be cleared or masked on revocation according to policy; never include private wallet IDs or balances.
+- `share_visibility(shared_record_id FK, field [PAYER|CATEGORY|DESCRIPTION|NOTES|RECEIPT|WALLET_LABEL], visible BOOLEAN, PRIMARY KEY(shared_record_id,field))`; amount/date always visible and not configurable. Use explicit allowlist response mapping and recheck permissions for each access. Snapshots are retained and masked on revocation; never include private wallet IDs or balances.
 - `shared_record_adjustments(id PK, shared_record_id FK, delta_minor, reason, actor_user_id FK, created_at)`; corrections auditable, rather than deleting historical shared spending.
 
 ## Automation, files and audit
@@ -50,9 +57,7 @@ UUID primary keys; `created_at`/`updated_at` UTC timestamptz; `amount_minor BIGI
 - Budget rollups never double count direct and child allocations.
 
 ## Schema questions that must be resolved before M2/M3
-1. Exact definition of shared amount vs source split, including whether an expense can be assigned to multiple independent spaces and how overlapping views are labeled.
-2. Whether shared records must store immutable snapshots of payer/category after revocation; define privacy retention.
-3. Whether transfer across user-owned wallets only (default) and how archived wallets behave.
-4. Transaction correction UX and whether reversed transactions remain visible in reports.
-5. Currency future-proofing versus strict IDR-only constraints.
+1. Exact definition of shared amount vs source split.
+2. Privacy retention period for retained snapshots.
+3. Transaction correction UX.
 These are not license for Codex to improvise.

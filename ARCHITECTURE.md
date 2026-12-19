@@ -5,14 +5,21 @@ Version: 1.0 | Baseline for implementation planning
 - Private beta -> public SaaS; managed deployment: Vercel + Supabase.
 - Modular monolith in one Next.js App Router / TypeScript strict repository.
 - UI: Tailwind CSS + shadcn/ui; forms validated with Zod; Recharts for analytics.
-- Database: Supabase PostgreSQL; Prisma for server-only data access/migrations.
+- Database: Supabase PostgreSQL; SQL migrations in `supabase/migrations` (Supabase CLI); server-only data access through `supabase-js` with the signed-in user's token (see ADR change below).
 - Identity: Supabase Auth (password + Google OAuth, verification, reset).
 - Files: private Supabase Storage buckets; receipt access mediated by authorized server endpoint.
 - Tests: Vitest (unit/integration) and Playwright (E2E). PWA manifest/service worker with conservative caching.
 - Scheduled jobs: authenticated, idempotent scheduled endpoint/worker; exact provider/schedule selected during M5.
 
+## ADR change: SQL migrations replace Prisma (approved 2026-12-19, M1)
+- RLS applies to app queries because they run with the user's JWT. A Prisma connection as a privileged database role would bypass it.
+- No database password, `DATABASE_URL` or connection pooler is needed in Vercel.
+- Grants, RLS policies and functions must be written in SQL anyway, so they live with the schema.
+- Cost: less expressive queries, and multi-statement writes (including the M2 money engine) become Postgres functions. Review this before M2.
+- The publishable key lets a signed-in user call the Data API directly, so grants and RLS are the primary security boundary. Every new table must revoke default privileges, enable RLS and get database tests.
+
 ## Trust boundaries
-Browser -> Next.js server (validated session) -> authorization policy -> domain services -> Prisma -> PostgreSQL. Browser may use Supabase Auth SDK for sign-in; browser must not directly read/write private finance tables. Service-role credentials and database URLs remain server-only. Database roles/privileges and RLS must be verified against actual access paths; do not assume Prisma automatically enforces RLS. For privileged server DB connections, app-layer authorization is mandatory.
+Browser -> Next.js server (validated session) -> authorization policy -> domain services -> Supabase Data API/RPC (user JWT, RLS) -> PostgreSQL. Browser may use Supabase Auth SDK for sign-in; browser must not directly read/write private finance tables. Service-role credentials and database URLs remain server-only. Database roles/privileges and RLS must be verified against actual access paths; app-layer authorization does not replace RLS. Any privileged path (service role or `security definer` function) must enforce authorization itself.
 
 ## Modules and responsibilities
 - `auth`: session resolution and account lifecycle.
@@ -48,4 +55,4 @@ Configurable visibility is an explicit allowlist on a shared record. Shared amou
 - Deploy: Vercel application + Supabase project with documented env variables and redirect URLs.
 
 ## Decisions intentionally not frozen
-Exact package versions; Prisma pooler/connection settings; cron provider; mail provider; rate-limit provider; operational budget; final privacy retention policy. Codex must report these as proposals, not quietly select production-critical behavior.
+Exact package versions; cron provider; mail provider; rate-limit provider; operational budget; final privacy retention policy. Codex must report these as proposals, not quietly select production-critical behavior.

@@ -41,15 +41,38 @@ The browser client accepts only public configuration validated on the server and
 
 [Supabase Auth settings](https://supabase.com/docs/guides/auth/general-configuration) · [Email templates](https://supabase.com/docs/guides/auth/auth-email-templates) · [SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp)
 
+## Database
+
+Schema changes are SQL files in `supabase/migrations`. Signing in and opening `/app` calls `ensure_personal_space()`, so **apply the migrations to a Supabase project before deploying code that depends on them**.
+
+Database tests need Docker Desktop. They run only against the local stack:
+
+```powershell
+pnpm exec supabase start
+pnpm exec supabase db reset
+pnpm run test:db
+```
+
+Applying to a hosted project is a separate, deliberate step. Review the SQL first, then:
+
+```powershell
+pnpm exec supabase login
+# db push targets the LOCAL database unless --remote is given.
+pnpm exec supabase db push --dry-run --skip-vault --remote=<ref>
+pnpm exec supabase db push --skip-vault --remote=<ref>
+```
+
 ## Verification
 
-Run these commands in order after installing dependencies. Playwright starts the production build on port 3100 and a test-only Auth fixture on port 3101. The suite uses synthetic accounts and does not contact the configured Supabase project.
+Run these commands in order after installing dependencies. Playwright starts the production build on port 3100 and a test-only Auth fixture on port 3101. The suite uses synthetic accounts. `NEXT_PUBLIC_*` values are fixed at build time, so build for e2e with the fixture values (below); otherwise a build that picked up `.env.local` talks to the configured Supabase project.
 
 ```powershell
 pnpm exec playwright install chromium
 pnpm run lint
 pnpm run typecheck
 pnpm run test
+$env:NEXT_PUBLIC_SUPABASE_URL="http://127.0.0.1:3101"
+$env:NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="sb_publishable_playwright_fixture"
 pnpm run build
 pnpm run test:e2e
 ```
