@@ -1,8 +1,8 @@
 # Project Context: Universal Budgeting
 
-Ringkasan kondisi repo per 19 Desember 2026, setelah M1 ramping. Sumber aturan yang mengikat tetap `PRD.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, dan `AGENTS.md`. Kalau isinya berbeda dengan file ini, ikuti dokumen tersebut.
+Ringkasan kondisi repo per 19 Desember 2026, setelah M2 ramping. Sumber aturan yang mengikat tetap `PRD.md`, `ARCHITECTURE.md`, `DATABASE_SCHEMA.md`, dan `AGENTS.md`. Kalau isinya berbeda dengan file ini, ikuti dokumen tersebut.
 
-**Status singkat:** fondasi (M0), autentikasi, dan M1 ramping (`users`, `spaces`, `space_members`) sudah ada. Migration M1 sudah diterapkan ke project Supabase production (`monetra`) pada 19 Desember 2026. Semua fitur keuangan belum dibuat.
+**Status singkat:** fondasi (M0), autentikasi, dan M1 ramping (`users`, `spaces`, `space_members`) sudah ada. Migration M1 sudah diterapkan ke project Supabase production (`monetra`) pada 19 Desember 2026. M2 ramping (wallets dan ledger, tanpa UI) juga sudah ada, dan migration-nya sudah diterapkan ke production pada tanggal yang sama. Semua UI keuangan belum dibuat.
 
 ## 1. Tujuan app
 
@@ -76,13 +76,15 @@ src/
     │   ├── inputs.ts            Skema Zod dan allowlist redirect
     │   └── session.ts           Pengecekan user terverifikasi
     └── analytics/ automation/ budgets/ data/ ledger/
-        sharing/ transactions/ wallets/            Kosong, hanya .gitkeep
+        sharing/ transactions/                     Kosong, hanya .gitkeep
+    ├── ledger/            Posting, transfer, reversal (pemanggil RPC)
+    ├── wallets/           Buat dan arsipkan wallet (pemanggil RPC)
     └── spaces/provision.ts  Provisioning personal space
 ```
 
 ## 4. Skema database Supabase
 
-> Hanya `users`, `spaces`, dan `space_members` yang punya migration (`supabase/migrations/20261219000000_m1_identity_spaces.sql`), sudah diterapkan ke production. Tabel lain masih rancangan logis dari `DATABASE_SCHEMA.md`.
+> Hanya `users`, `spaces`, dan `space_members` yang punya migration (`supabase/migrations/20261219000000_m1_identity_spaces.sql`), sudah diterapkan ke production. Migration M2 (`20261219010000_m2_wallets_ledger.sql`: `wallets`, `financial_transactions`, `ledger_entries`, view `wallet_balances` dan `transaction_history`) juga sudah diterapkan ke production. Untuk ketiga tabel M2, kolom yang berlaku ada di `DATABASE_SCHEMA.md` bagian "As implemented in M2", bukan di tabel rancangan di bawah. Tabel lain masih rancangan.
 
 ### Konvensi
 
@@ -142,7 +144,7 @@ Usulan index ada di `DATABASE_SCHEMA.md`.
 
 ### RLS policy
 
-M1: `anon` tidak punya akses; `authenticated` hanya boleh `select`. Policy `users_select_self` (baris sendiri), `space_members_select_own` (membership sendiri), dan `spaces_select_member` (space yang diikuti). Penulisan hanya lewat `ensure_personal_space()` (`security definer`). Tabel lain belum punya policy. Arahan arsitektur:
+M1: `anon` tidak punya akses; `authenticated` hanya boleh `select`. Policy `users_select_self` (baris sendiri), `space_members_select_own` (membership sendiri), dan `spaces_select_member` (space yang diikuti). Penulisan hanya lewat `ensure_personal_space()` (`security definer`). M2: tiga tabel hanya bisa di-`select` pemiliknya; penulisan lewat RPC. Tabel lain belum punya policy. Arahan arsitektur:
 
 - Browser tidak boleh membaca atau menulis tabel keuangan secara langsung.
 - Otorisasi wajib dilakukan di server berdasarkan kepemilikan, keanggotaan space, dan role.
@@ -162,15 +164,15 @@ M1: `anon` tidak punya akses; `authenticated` hanya boleh `select`. Policy `user
 - Refresh session dengan cookie HTTP-only.
 - Unit test untuk input auth, link email, konfigurasi, dan landing page, plus test e2e untuk alur auth.
 
-Pada 19 Desember 2026, di Node v26.13.0 (bukan 24.22.1 yang diminta project): lint, typecheck, build, 40 unit test, 16 test e2e, 22 test database, dan test concurrency lolos. Login, `/app`, dan satu membership OWNER juga sudah diuji manual dari app lokal ke project production.
+Pada 19 Desember 2026, di Node v26.13.0 (bukan 24.22.1 yang diminta project): lint, typecheck, build, 56 unit test, 16 test e2e, 83 test database, dan test concurrency M1 serta M2 lolos. Login, `/app`, dan satu membership OWNER juga sudah diuji manual dari app lokal ke project production. Jalur user yang login untuk fungsi M2 belum diuji di production.
 
 ## 6. Fitur yang masih kosong
 
 | Modul | Yang belum dibuat | Milestone |
 |---|---|---|
 | `spaces` | Space bersama, daftar anggota, pengelolaan role, undangan (ditunda dari M1) | Setelah M1 |
-| `wallets` | Wallet, saldo awal, rekonsiliasi | M2 |
-| `ledger` | Posting atomik, transfer, reversal, idempotency | M2 |
+| `wallets` | UI wallet, rekonsiliasi (ditunda) | Setelah M2 |
+| `ledger` | UI transaksi; edit di tempat | M3 |
 | `transactions` | Quick add, kategori, split, tag, struk, pencarian | M3 |
 | `budgets` | Budget sekali dan berulang, sub-budget, alokasi | M3 |
 | `sharing` | Catatan bersama dan pengaturan visibilitas | M3 |
@@ -227,10 +229,18 @@ Sinkronisasi bank, OCR, settlement split bill, wallet dana bersama, sinkronisasi
 - Transfer hanya antar-wallet milik user sendiri; wallet arsip tidak menerima transfer baru.
 - Transaksi reversed tetap tampil di laporan, ditandai, nilainya tidak dihitung.
 
+### Dikunci untuk M2
+
+- Logika uang di fungsi Postgres. `amount_minor` adalah rupiah utuh.
+- Saldo boleh minus; transaksi bertanggal masa depan ditolak (toleransi 5 menit).
+- Wallet arsip menolak semua posting baru; reversal tetap boleh.
+- `OPENING` boleh di-reverse, tapi belum ada cara posting saldo awal pengganti.
+- Ditunda: rekonsiliasi dan seluruh UI wallet/transaksi.
+
 ### Belum diputuskan
 
 - Usulan default: overspend diperbolehkan dengan peringatan tanpa rollover; transaksi berulang menunggu konfirmasi.
 - Definisi nilai yang dibagikan dibanding split sumber.
 - Masa retensi snapshot dan kebijakan penghapusan akun.
-- UX koreksi transaksi.
+- UX edit di tempat (M3).
 - Provider cron, email, dan rate limit.

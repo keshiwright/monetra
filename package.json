@@ -15,7 +15,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:db": "supabase test db && node tests/db/concurrency.mjs"
+    "test:db": "supabase test db && node tests/db/concurrency.mjs && node tests/db/m2-concurrency.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

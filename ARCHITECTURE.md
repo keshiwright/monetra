@@ -44,6 +44,8 @@ Browser -> Next.js server (validated session) -> authorization policy -> domain 
 ## Financial consistency
 Money uses bigint integer minor units and explicit currency. DB transactions enforce atomic wallet movement posting, transfer and correction. `ledger_entries` is append-only for posted movements; opening balances are auditable opening events. Wallet balance is derived from movements or maintained as a transactional cache with reconciliation; never freely edited. Idempotency keys scoped to actor/action. Unique recurrence occurrence key.
 
+M2 implements this with Postgres functions (`create_wallet`, `post_transaction`, `post_transfer`, `reverse_transaction`, `archive_wallet`). Balances are derived from the ledger, triggers keep it append-only and balanced, and reconciliation is deferred.
+
 ## Privacy and retention
 Configurable visibility is an explicit allowlist on a shared record. Shared amount/date are mandatory for budget accounting. Optional fields hidden unless enabled. Revoking visibility removes access to optional personal details; previously posted shared allocations persist as space records and can only be corrected via audited adjustments. Retention/account deletion policy needs separate approval and legal review before public launch.
 

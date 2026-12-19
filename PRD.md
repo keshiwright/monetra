@@ -64,6 +64,15 @@ These override the matching proposed defaults above.
 - Reversed transactions stay visible in reports, marked, and their value is not counted.
 - M1 is reduced to `users`, `spaces` and `space_members`; invitations are deferred.
 
+## M2 decisions (locked 2026-12-19)
+- Money rules run in Postgres functions. `amount_minor` for IDR is whole rupiah (Rp50.000 = 50000).
+- Opening balance is zero or positive; zero creates no OPENING transaction.
+- Corrections are reversals. In-place editing is deferred to M3.
+- Balances may go negative. Future-dated transactions are rejected (5 minute tolerance).
+- Archived wallets accept no new posting, including outgoing transfers. Reversal stays allowed.
+- OPENING can be reversed. There is no way to post a replacement opening balance yet.
+- **Deferred:** wallet reconciliation and all wallet/transaction UI. M2 delivers database and server functions only.
+
 ## Release gates
 M0 foundation: reproducible build/lint/typecheck/tests and local env docs.
 M1 identity/spaces: auth and cross-space access denial tests.

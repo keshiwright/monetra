@@ -45,7 +45,7 @@ The browser client accepts only public configuration validated on the server and
 
 Schema changes are SQL files in `supabase/migrations`. Signing in and opening `/app` calls `ensure_personal_space()`, so **apply the migrations to a Supabase project before deploying code that depends on them**.
 
-Database tests need Docker Desktop. They run only against the local stack:
+Database tests need Docker Desktop. They run only against the local stack. The concurrency scripts in `tests/db` briefly disable the append-only triggers to remove their own test data:
 
 ```powershell
 pnpm exec supabase start

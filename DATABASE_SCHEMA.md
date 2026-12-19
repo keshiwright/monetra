@@ -1,5 +1,5 @@
 # Universal Budgeting — Logical Database Schema
-Version: 1.0 | Design contract, NOT executable SQL. Executable schema lives in `supabase/migrations` (M1: `users`, `spaces`, `space_members`). Prisma is not used; see `ARCHITECTURE.md`.
+Version: 1.0 | Design contract, NOT executable SQL. Executable schema lives in `supabase/migrations` (M1: `users`, `spaces`, `space_members`; M2: `wallets`, `financial_transactions`, `ledger_entries`). Prisma is not used; see `ARCHITECTURE.md`.
 
 ## Conventions
 UUID primary keys; `created_at`/`updated_at` UTC timestamptz; `amount_minor BIGINT` for IDR; `currency CHAR(3)`; explicit unique constraints and foreign keys. Use DB check constraints/triggers or transactional domain services for cross-row invariants. All tenant-scoped tables have ownership or `space_id` paths that can be authorized. Indexes are proposed, benchmark later.
@@ -22,6 +22,14 @@ UUID primary keys; `created_at`/`updated_at` UTC timestamptz; `amount_minor BIGI
 - `financial_transactions(id PK, owner_user_id FK, kind [OPENING|INCOME|EXPENSE|TRANSFER|REVERSAL], status [DRAFT|POSTED|REVERSED], currency, amount_minor, effective_at, description_private, created_by FK, idempotency_key, reversal_of_id FK NULL)`; amount > 0; uniqueness on `(owner_user_id,idempotency_key)` where key present. For transfers record both wallet endpoints in authorized transaction service or dedicated transfer record.
 - `ledger_entries(id PK, transaction_id FK, wallet_id FK, signed_amount_minor BIGINT, posted_at)`; append-only; nonzero amount; currency matches transaction and wallet. Transfer sum = 0 across two distinct wallets; expense one negative movement, income one positive; reversal creates opposite movements rather than modifying originals.
 - Optional `wallet_balance_snapshots(wallet_id PK, balance_minor, last_entry_id, updated_at)` only as atomic cache; ledger remains source of truth.
+
+### As implemented in M2
+Where this differs from the list above, the migration wins.
+- `wallets` has no `owner_space_id` (space wallets deferred) and carries `idempotency_key` and `request_hash`.
+- `financial_transactions` has no `status` and no DRAFT. A transaction is reversed when a REVERSAL row points to it, so posted rows never change.
+- `ledger_entries` also stores `owner_user_id` for composite ownership keys.
+- No `wallet_balance_snapshots`; the `wallet_balances` view derives balances. `transaction_history` exposes `is_reversed` and `counts_in_reports`.
+- Deferred: reconciliation.
 
 ## Categorization and budgeting
 - `categories(id PK, owner_user_id FK NULL, space_id FK NULL, name, kind)`; ownership must be explicit, not accidentally global.
